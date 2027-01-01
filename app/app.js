@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.6.4';
+  var VERSION = '1.7.0';
   var CFG = window.AHMED_TV || {};
   var IS_TV = !!(window.webapis && window.webapis.avplay);
   var DB = String(CFG.db || '').replace(/\/+$/, '');
@@ -218,8 +218,8 @@
   function decoHtml(kind, acc) {
     var h = '', i;
     if (kind === 'lanterns') each([600, 720, 840], function (x, k) { var len = 30 + (k % 2) * 80; h += '<div class="lantern" style="left:' + x + 'px;animation-delay:' + (-k * 0.7) + 's;-webkit-animation-delay:' + (-k * 0.7) + 's"><svg width="70" height="' + (len + 130) + '"><line x1="35" y1="0" x2="35" y2="' + len + '" stroke="' + acc + '" stroke-opacity=".6" stroke-width="2"/><g transform="translate(0 ' + len + ')"><path d="M22 6 H48 L54 22 H16Z" fill="' + acc + '"/><path d="M16 22 H54 L60 80 Q35 104 10 80Z" fill="' + acc + '" fill-opacity=".22" stroke="' + acc + '" stroke-width="2"/><ellipse cx="35" cy="60" rx="10" ry="18" fill="' + acc + '" fill-opacity=".8"/><path d="M26 100 H44 L35 122Z" fill="' + acc + '"/></g></svg></div>'; });
-    if (kind === 'confetti') { var cols = [acc, '#ffffff', '#f6d38b', '#e78aa5']; for (i = 0; i < 26; i++) { var du = (7 + Math.random() * 7).toFixed(1), dl = (-Math.random() * 12).toFixed(1); h += '<div class="conf" style="left:' + (Math.random() * 1920 | 0) + 'px;background:' + cols[i % 4] + ';opacity:.75;animation-duration:' + du + 's;-webkit-animation-duration:' + du + 's;animation-delay:' + dl + 's;-webkit-animation-delay:' + dl + 's"></div>'; } }
-    if (kind === 'stars') for (i = 0; i < 40; i++) { var d2 = (2 + Math.random() * 3).toFixed(1), l2 = (-Math.random() * 3).toFixed(1); h += '<div class="star" style="left:' + (Math.random() * 1920 | 0) + 'px;top:' + (Math.random() * 600 | 0) + 'px;animation-duration:' + d2 + 's;-webkit-animation-duration:' + d2 + 's;animation-delay:' + l2 + 's;-webkit-animation-delay:' + l2 + 's"></div>'; }
+    if (kind === 'confetti') { var cols = [acc, '#ffffff', '#f6d38b', '#e78aa5']; for (i = 0; i < 12; i++) { var du = (7 + Math.random() * 7).toFixed(1), dl = (-Math.random() * 12).toFixed(1); h += '<div class="conf" style="left:' + (Math.random() * 1920 | 0) + 'px;background:' + cols[i % 4] + ';opacity:.75;animation-duration:' + du + 's;-webkit-animation-duration:' + du + 's;animation-delay:' + dl + 's;-webkit-animation-delay:' + dl + 's"></div>'; } }
+    if (kind === 'stars') for (i = 0; i < 14; i++) { var d2 = (2 + Math.random() * 3).toFixed(1), l2 = (-Math.random() * 3).toFixed(1); h += '<div class="star" style="left:' + (Math.random() * 1920 | 0) + 'px;top:' + (Math.random() * 600 | 0) + 'px;animation-duration:' + d2 + 's;-webkit-animation-duration:' + d2 + 's;animation-delay:' + l2 + 's;-webkit-animation-delay:' + l2 + 's"></div>'; }
     return h;
   }
 
@@ -426,6 +426,11 @@
       }
       o.style.display = 'block';
     },
+    // channels open after a short 2 s buffer; if the picture stalls twice today, the connection is weak
+    // and the rest of the day uses the longer 4 s buffer
+    playAt: 0, stalls: 0,
+    liveBuf: function () { return store.get('slowNet', '') === iso(new Date()) ? 4 : 2; },
+    stutter: function () { if (++Player.stalls >= 2) store.set('slowNet', iso(new Date())); },
     hideObject: function () { var o = $('av'); if (o) o.style.display = 'none'; },
     emit: function (ev, a) { var f = Player.opts['on' + ev]; if (f) try { f(a); } catch (e) { } },
     play: function (url, opts) {
@@ -450,11 +455,11 @@
           if (/\.m3u8/i.test(url)) { try { av.setStreamingProperty('ADAPTIVE_INFO', 'STARTBITRATE=HIGHEST|SKIPBITRATE=LOWEST'); } catch (e) { } }
           // a few seconds of buffer before starting and after a stall makes weak connections stutter less
           try {
-            av.setBufferingParam('PLAYER_BUFFER_FOR_PLAY', 'PLAYER_BUFFER_SIZE_IN_SECOND', Player.opts.live ? 4 : 6);
-            av.setBufferingParam('PLAYER_BUFFER_FOR_RESUME', 'PLAYER_BUFFER_SIZE_IN_SECOND', Player.opts.live ? 6 : 10);
+            av.setBufferingParam('PLAYER_BUFFER_FOR_PLAY', 'PLAYER_BUFFER_SIZE_IN_SECOND', Player.opts.live ? Player.liveBuf() : 6);
+            av.setBufferingParam('PLAYER_BUFFER_FOR_RESUME', 'PLAYER_BUFFER_SIZE_IN_SECOND', Player.opts.live ? Player.liveBuf() + 2 : 10);
           } catch (e) { }
           av.setListener({
-            onbufferingstart: function () { if (tk === Player.token) Player.emit('buffer', true); },
+            onbufferingstart: function () { if (tk !== Player.token) return; if (Player.opts.live && Player.playing && Date.now() - Player.playAt > 5000) Player.stutter(); Player.emit('buffer', true); },
             onbufferingcomplete: function () { if (tk === Player.token) Player.emit('buffer', false); },
             oncurrentplaytime: function (t) { if (tk !== Player.token) return; Player.cur = t; Player.emit('time', t); },
             onstreamcompleted: function () { if (tk === Player.token) Player.emit('end'); },
@@ -465,7 +470,7 @@
             if (tk !== Player.token) return;
             try {
               try { av.setDisplayRect(0, 0, 1920, 1080); av.setDisplayMethod(dmode); } catch (e2) { }
-              av.play(); Player.playing = true;
+              av.play(); Player.playing = true; Player.playAt = Date.now();
               // report what is really being decoded (shown on the channel banner)
               setTimeout(function () {
                 if (tk !== Player.token) return;
@@ -803,6 +808,7 @@
   }
   function zap(d) { var items = S.lists[S.li].items; tune(S.li, (S.ci + d + items.length) % items.length); }
   function recall() { if (!S.prev) { osd(true); return; } var p = S.prev; tune(p.li, p.ci); }
+  var lastTune = 0;
   function tune(li, ci, now) {
     var L = S.lists[li]; if (!L || !L.items[ci]) return;
     if (S.lists[S.li] && !(li === S.li && ci === S.ci)) S.prev = { li: S.li, ci: S.ci };
@@ -812,9 +818,12 @@
     $('o-name').textContent = c.name; $('o-list').textContent = L.name; show($('o-q'), false); $('l-listname').textContent = L.name;
     var lg = $('o-logo'); if (c.logo) { lg.style.display = ''; lg.onerror = function () { lg.style.display = 'none'; }; lg.src = c.logo; } else lg.style.display = 'none';
     $('o-now').textContent = ''; $('o-next').textContent = ''; show($('o-next2w'), false); $('o-nowl').textContent = ''; $('o-nextl').textContent = ''; $('o-prog').style.width = '0';
+    osd._epgAt = Date.now();
     osd(true);
     clearTimeout(playLater);
-    playLater = setTimeout(function () { startChannel(c); }, now ? 0 : 380);
+    // a single press tunes at once; only fast repeated presses wait for the last one
+    var t = Date.now(), quick = t - lastTune < 900; lastTune = t;
+    playLater = setTimeout(function () { startChannel(c); }, now ? 0 : quick ? 350 : 60);
   }
   var retryT, stallT;
   function startChannel(c) {
@@ -832,7 +841,7 @@
         onbuffer: function (b) {
           show($('l-spin'), b);
           clearTimeout(stallT);
-          if (b) stallT = setTimeout(revive, 12000);
+          if (b) stallT = setTimeout(revive, 12000); else loadEpg(c); // the guide waits until the picture is on
         },
         ontime: function () { if (stalls && Player.cur > 60000) stalls = 0; },
         onend: function () { clearTimeout(stallT); stallT = setTimeout(revive, 1500); },
@@ -847,7 +856,6 @@
     store.set(pkey('last'), { id: c.id, list: S.lists[S.li].name });
     addRecent(c.id);
     Status.watching = c.name; Status.soon();
-    loadEpg(c);
   }
   // programme guide: what is on now, next, and after that (for channels whose server sends a guide)
   var EPG = {};
@@ -879,18 +887,6 @@
       if (l[2]) { $('o-next2l').textContent = 'بعده · ' + epgTime(l[2]); $('o-next2').textContent = l[2].t; }
     });
   }, 600);
-  // the guide of the highlighted channel, shown next to the channel list
-  var listEpg = debounce(function () {
-    var box = $('cl-epg'), L = S.lists[LS.li], c = L && L.items[LS.sel];
-    if (!c || LS.mode !== 'ch' || $('l-list').className.indexOf('hidden') >= 0) { show(box, false); return; }
-    epgGet(c.id).then(function (l) {
-      var L2 = S.lists[LS.li], c2 = L2 && L2.items[LS.sel]; if (!c2 || c2.id !== c.id) return;
-      if (!l.length) { show(box, false); return; }
-      var lbl = ['الآن', 'التالي', 'بعده'], h = '<div class="en">' + esc(c.name) + '</div>';
-      each(l, function (x, i) { h += '<div class="er' + (i ? '' : ' on') + '"><div class="el">' + lbl[i] + (x.s ? ' · ' + epgTime(x) : '') + '</div><div class="et">' + esc(x.t) + '</div></div>'; });
-      box.innerHTML = h; show(box, true);
-    });
-  }, 450);
   function osd(on, ms) {
     if (on && cur === 'live' && Date.now() - (osd._epgAt || 0) > 60000) { osd._epgAt = Date.now(); var oc = S.lists[S.li] && S.lists[S.li].items[S.ci]; if (oc) loadEpg(oc); }
     var o = $('l-osd'); o.classList.toggle('off', !on); show($('l-top'), on);
@@ -938,8 +934,6 @@
     $('ct-rows').innerHTML = ch;
     $('cl-hint').textContent = LS.mode === 'cat' ? '▲ ▼ اختيار القسم · OK دخول القسم' : '◀ الأقسام · OK تشغيل';
     $('l-list').className = 'chwrap' + (LS.mode === 'cat' ? ' incat' : '') + ($('l-list').className.indexOf('hidden') >= 0 ? ' hidden' : '');
-    if (LS.mode !== 'ch') show($('cl-epg'), false);
-    listEpg();
   }
   function favIdMap() { var m = {}; each(favList(), function (f) { if (f) m[+f.id] = 1; }); return m; }
   function listKey(k) {
@@ -1124,10 +1118,25 @@
     if (toResults && g.firstChild) F.set(g.firstChild); else F.set($('sr-box'), true);
   }
 
+  var vodBusy = {};
   function loadVod(type) {
     if (MOCK) { mockVod(); return Promise.resolve(); }
     if (!X.acc) return Promise.reject(new Error('no-account'));
-    var a = type === 'movie' ? ['get_vod_categories', 'get_vod_streams'] : ['get_series_categories', 'get_series'];
+    var k = type + '|' + accKey(); if (vodBusy[k]) return vodBusy[k];
+    function done() { delete vodBusy[k]; }
+    var p = fetchVod(type); vodBusy[k] = p; p.then(done, done);
+    return p;
+  }
+  // film and series lists are huge: they load only while someone rests on the home screen (or opens them),
+  // never while a channel is starting
+  var vodTry = 0;
+  function idleVod() {
+    if (!X.acc || cur !== 'home' || document.hidden || (S.movies && S.series) || Date.now() < vodTry || Date.now() - lastKeyAt < 1500) return;
+    for (var k in vodBusy) return;
+    loadVod(S.movies ? 'series' : 'movie').catch(function () { vodTry = Date.now() + 60000; });
+  }
+  function fetchVod(type) {
+    var who = accKey(), a = type === 'movie' ? ['get_vod_categories', 'get_vod_streams'] : ['get_series_categories', 'get_series'];
     return Promise.all([X.call(a[0]), X.call(a[1])]).then(function (r) {
       var fam = famCats(r[0]), cats = fam.cats;
       var items = asArray(r[1]).filter(fam.ok).map(function (s) {
@@ -1135,6 +1144,7 @@
         var bd = s.backdrop_path;
         return { id: +s.series_id, name: s.name, img: s.cover, cat: String(s.category_id), rating: parseFloat(s.rating) || 0, added: +s.last_modified || 0, plot: s.plot || '', genre: s.genre || '', year: String(s.releaseDate || s.release_date || '').slice(0, 4), backdrop: (bd && (Array.isArray(bd) ? bd[0] : bd)) || '' };
       });
+      if (who !== accKey()) return; // the subscription changed meanwhile
       var data = indexVod(cats, items);
       if (type === 'movie') S.movies = data; else S.series = data;
       if (cur === 'home') Home.renderRows();
@@ -1360,10 +1370,14 @@
     each(streams, function (s) { S.byId[s.id] = s; });
     buildLists();
   }
-  function login() {
+  function accKey() { return X.acc ? X.acc.server + '|' + X.acc.username : ''; }
+  function setAcc() {
     var a = S.cfg.account || {};
-    if (!a.server || !a.username) { X.acc = null; S.user = null; return Promise.resolve(false); }
-    X.acc = { server: normServer(a.server), username: String(a.username).trim(), password: String(a.password || '').trim() };
+    X.acc = a.server && a.username ? { server: normServer(a.server), username: String(a.username).trim(), password: String(a.password || '').trim() } : null;
+    return !!X.acc;
+  }
+  function login() {
+    if (!setAcc()) { S.user = null; return Promise.resolve(false); }
     return X.call('', '', 15000).then(function (r) {
       var u = r && r.user_info;
       if (!u || u.auth === 0 || u.auth === '0') { S.accountError = 'بيانات الاشتراك مش صح. مهاب هيراجعها.'; S.user = null; return false; }
@@ -1371,7 +1385,7 @@
       S.user = { exp: parseInt(u.exp_date, 10) || 0, status: u.status, max: u.max_connections };
       var fm = u.allowed_output_formats || [];
       S.liveExt = fm.indexOf('ts') >= 0 || !fm.length ? 'ts' : (fm.indexOf('m3u8') >= 0 ? 'm3u8' : fm[0]);
-      store.set('user', S.user);
+      store.set('user', S.user); store.set('liveExt', { k: accKey(), e: S.liveExt });
       return true;
     }).catch(function () { S.server = 'down'; S.accountError = 'السيرفر مش بيرد دلوقتي. هنحاول تاني لوحدنا.'; S.user = store.get('user', null); return !!S.user; });
   }
@@ -1397,21 +1411,37 @@
     each(asArray(raw), function (c) { var id = String(c.category_id); if (!on && ADULT.test(c.category_name || '')) { bad[id] = 1; return; } cats.push({ id: id, name: c.category_name }); });
     return { cats: cats, ok: function (s) { return on || !(bad[String(s.category_id)] || String(s.is_adult) === '1' || ADULT.test(s.name || '')); } };
   }
-  function loadLive() {
-    var cached = store.get('live', null);
-    if (cached && cached.s) setLive(cached.c, cached.s.map(function (x) { return { id: x[0], name: x[1], logo: x[2], cat: x[3] }; }));
-    if (!X.acc) return Promise.resolve();
-    var fresh = Promise.all([X.call('get_live_categories'), X.call('get_live_streams')]).then(function (r) {
+  // the channel list saved on the TV, if it belongs to this subscription
+  function cachedLive() { var c = store.get('live', null); return c && c.s && c.s.length && c.k && c.k === accKey() ? c : null; }
+  function useCached(c) { setLive(c.c, c.s.map(function (x) { return { id: x[0], name: x[1], logo: x[2], cat: x[3] }; })); }
+  function saveLive(cats, streams) {
+    var o = { k: accKey(), at: Date.now(), c: cats, s: streams.map(function (x) { return [x.id, x.name, x.logo, x.cat]; }) };
+    // a very long list may not fit in the TV's storage with the logo links: keep it without them
+    if (!store.set('live', o)) { o.s = streams.map(function (x) { return [x.id, x.name, '', x.cat]; }); store.set('live', o); }
+  }
+  function freshLive() {
+    var who = accKey();
+    return Promise.all([X.call('get_live_categories'), X.call('get_live_streams')]).then(function (r) {
+      if (who !== accKey()) return;
       var fam = famCats(r[0]), cats = fam.cats;
       var streams = asArray(r[1]).filter(fam.ok).map(function (s) { return { id: +s.stream_id, name: s.name, logo: s.stream_icon || '', cat: String(s.category_id) }; });
+      if (!streams.length && S.streams.length) return; // an empty answer never wipes a working list
+      // stay on the channel being watched even if its place in the list moved
+      var L = S.lists[S.li], ch = L && L.items[S.ci], name = L && L.name;
       setLive(cats, streams);
-      store.set('live', { c: cats, s: streams.map(function (x) { return [x.id, x.name, x.logo, x.cat]; }) });
+      if (ch) { var pos = findChannel(ch.id, name); S.li = pos.li; S.ci = pos.ci; }
+      if ($('l-list').className.indexOf('hidden') < 0) openList();
+      saveLive(cats, streams);
       uploadCatalog();
       if (cur === 'home') Home.render();
     });
-    // with a cached list the fresh one loads in the background: a failure there must not show as an error
-    if (cached && cached.s) { fresh.catch(function () { }); return Promise.resolve(); }
-    return fresh;
+  }
+  function loadLive() {
+    if (!X.acc) return Promise.resolve();
+    var c = cachedLive();
+    // with a saved list the fresh one loads in the background: a failure there must not show as an error
+    if (c) { useCached(c); freshLive().catch(function () { }); return Promise.resolve(); }
+    return freshLive();
   }
   function uploadCatalog() {
     if (!Remote.ok() || !S.streams.length) return;
@@ -1429,7 +1459,7 @@
     S.cfg = next; store.set('cfg', next);
     if (initial) return Promise.resolve();
     var p = Promise.resolve();
-    if (changed.account) p = login().then(function () { store.set('catsig', ''); return loadLive(); }).then(function () { S.movies = null; S.series = null; Screens.movies._built = false; Screens.series._built = false; });
+    if (changed.account) p = login().then(function () { store.set('catsig', ''); return loadLive(); }).then(function () { S.movies = null; S.series = null; Screens.movies._built = false; Screens.series._built = false; if (cur === 'live') { S.liveOpened = false; go('live'); } });
     return p.then(function () {
       if (changed.favorites || changed.settings) buildLists();
       if (changed.settings) { applyBig(); loadPhotos(); }
@@ -1447,14 +1477,14 @@
     store.set('seenMsg', key);
     Pop.show({ kicker: 'رسالة جديدة', title: 'من مهاب', text: t, buttons: [{ label: 'تمام' }] });
   }
-  // one-time note after the 1.6.1 update, shown once to Ahmed Gamal's profile
+  // one-time note after an update, shown once to Ahmed Gamal's profile
   function updateNote() {
-    var id = 'note-162';
+    var id = 'note-170';
     if (store.get('seenNote', '') === id) return;
     setTimeout(function () {
       if (!isAhmed() || cur === 'who' || cur === 'open' || Pop.open) { if (cur !== 'who') setTimeout(updateNote, 4000); return; }
       store.set('seenNote', id);
-      Pop.show({ kicker: 'تحديث جديد', title: 'من مهاب', text: 'التحديث خلص:\n• القنوات بتفتح على طول على قسم BeIN Sport HD، أول قناة فيه.\n• جدول الماتشات: لما تفتحوا شريط القناة أو قايمة القنوات، هتلاقوا الماتش اللي شغال دلوقتي، واللي بعده، واللي بعده.\n• التطبيق مش بيقفل لوحده خالص، فاتفرجوا براحتكم.\n\nابنكم مهاب بيسلّم عليكم وبيقولكم: بحبكم جدًا ❤', buttons: [{ label: 'تمام' }] });
+      Pop.show({ kicker: 'تحديث جديد', title: 'من مهاب', text: 'بابا قال إن BOB أسرع، فعملنا شوية تحديثات عشان نخلّي التطبيق أسرع:\n• التطبيق بيفتح أسرع.\n• القنوات بتقلب أسرع.\n• الصفحة الرئيسية أخف.\n\nجرّبوه وقولوا لمهاب رأيكم. بيسلّم عليكم وبيحبكم جدًا ❤', buttons: [{ label: 'تمام' }] });
     }, 2500);
   }
   function maybeShowUrgent() {
@@ -1756,7 +1786,7 @@
       '<div class="osd off" id="l-osd"><div class="no"><b id="o-no"></b><span id="o-of"></span></div><div class="logo"><img id="o-logo" alt=""></div>',
       '<div class="mid"><div class="nm"><h3 id="o-name"></h3><span class="chip" id="o-list"></span><span class="chip q hidden" id="o-q"></span></div><div class="epg"><div class="now"><div class="lbl" id="o-nowl"></div><div class="ttl" id="o-now"></div><div class="prog"><i id="o-prog"></i></div></div><div class="next"><div class="lbl" id="o-nextl"></div><div class="ttl" id="o-next"></div></div><div class="next hidden" id="o-next2w"><div class="lbl" id="o-next2l"></div><div class="ttl" id="o-next2"></div></div></div></div>',
       '<div class="side"><div class="t" id="o-clock"></div><div class="k">OK القائمة · ◀ ▶ آخر قناة<br>أخضر: مفضلة · رجوع: الرئيسية</div></div></div>',
-      '<div class="chwrap hidden" id="l-list"><div class="chlist"><div class="lh"><h4 id="cl-name"></h4><span id="cl-count"></span></div><div class="hint" id="cl-hint"></div><div id="cl-rows"></div></div><div class="catlist"><div class="cth">الأقسام</div><div id="ct-rows"></div></div><div class="cepg hidden" id="cl-epg"></div></div></section>',
+      '<div class="chwrap hidden" id="l-list"><div class="chlist"><div class="lh"><h4 id="cl-name"></h4><span id="cl-count"></span></div><div class="hint" id="cl-hint"></div><div id="cl-rows"></div></div><div class="catlist"><div class="cth">الأقسام</div><div id="ct-rows"></div></div></div></section>',
 
       vodHtml('movies', 'm'), vodHtml('series', 's'),
 
@@ -2007,12 +2037,12 @@
     document.addEventListener('keydown', onKey);
     applyPalette(PAL.gold);
     tickClock(); setInterval(tickClock, 15000);
-    var cached = S.cfg;
+    function slowStart() {
     var remote = Remote.ok()
       ? Promise.race([Remote.load(), new Promise(function (res, rej) { setTimeout(function () { rej(new Error('slow')); }, 8000); })]).then(function (r) { return applyCfg(r || {}, true); }).catch(function () { })
       : Promise.resolve();
     dbg('reading settings from the control panel', true);
-    remote.then(function () {
+    return remote.then(function () {
       if (MOCK) { mockData(); return; }
       $('boot-msg').textContent = 'بنجهّز القنوات…';
       dbg('logging in to the subscription server', true);
@@ -2021,7 +2051,26 @@
         // never wait more than 25 seconds for the channel list; it keeps loading in the background
         return Promise.race([loadLive(), new Promise(function (res) { setTimeout(res, 25000); })]);
       }).catch(function () { });
-    }).then(function () {
+    });
+    }
+    // fast start: settings and channels saved from last time open at once, everything is refreshed behind them
+    var quick = null;
+    if (!MOCK && setAcc() && (quick = cachedLive())) {
+      useCached(quick);
+      S.user = store.get('user', null);
+      var le = store.get('liveExt', null); if (le && le.k === accKey()) S.liveExt = le.e;
+    }
+    function refresh() {
+      var was = accKey();
+      (Remote.ok() ? Remote.load().then(function (r) { return applyCfg(r || {}, false); }) : Promise.resolve()).catch(function () { })
+        .then(function () { return accKey() === was ? login() : null; })
+        .then(function () { if (cur === 'home') Home.renderInfo(); })
+        .then(function () {
+          if (accKey() !== was || Date.now() - (quick.at || 0) < 6 * 3600000) return;
+          setTimeout(function () { freshLive().catch(function () { }); }, 15000);
+        }).catch(function () { });
+    }
+    (quick ? Promise.resolve() : slowStart()).then(function () {
       buildLists();
       dbg('ready: ' + S.streams.length + ' channels, opening ' + (store.get('profileSet', 0) ? 'saved user' : 'user picker'));
       loadFonts();
@@ -2035,11 +2084,12 @@
         var sc = cur ? $('s-' + cur) : null, bad = !sc || sc.getBoundingClientRect().width < 100;
         if (bad) dbg(diag(), true); else { var d = $('dbg'); if (d) d.style.display = 'none'; }
       }, 2500);
+      if (quick) setTimeout(refresh, 300);
       setInterval(poll, POLL_MS);
       setInterval(Status.send, 60000); Status.send();
       if (MOCK) S.server = 'up';
       setInterval(checkServer, 120000);
-      setTimeout(function () { if (!MOCK && X.acc) { loadVod('movie').catch(function () { }); setTimeout(function () { loadVod('series').catch(function () { }); }, 4000); } else if (MOCK) { mockVod(); if (cur === 'home') Home.renderRows(); } }, 3000);
+      if (MOCK) setTimeout(function () { mockVod(); if (cur === 'home') Home.renderRows(); }, 3000); else setInterval(idleVod, 2000);
     });
 
     var hiddenAt = 0;

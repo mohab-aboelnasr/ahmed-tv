@@ -387,12 +387,5 @@ img{display:block}
 .catc.allc{background:rgba(255,255,255,.13)}
 .osd .chip.q{background:rgba(255,255,255,.1);color:var(--text);direction:ltr;font-size:22px}
 .epg .next+.next{margin-right:24px;width:290px}
-.cepg{position:absolute;left:60px;bottom:70px;width:640px;padding:34px 40px;border-radius:26px;background:rgba(6,7,10,.9);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
-.cepg .en{font-size:22px;color:var(--muted);margin-bottom:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:right}
-.cepg .er{padding:12px 0;border-top:1px solid rgba(255,255,255,.08)}
-.cepg .el{font-size:20px;color:var(--muted)}
-.cepg .er.on .el{color:var(--accent)}
-.cepg .et{font-size:28px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.big .cepg .et{font-size:32px}
 /* each guide title keeps its own direction, so English match names are not shown flipped */
-.epg .ttl,.cepg .et,#o-name,.chlist .nmx{unicode-bidi:-webkit-plaintext;unicode-bidi:plaintext;text-align:right}
+.epg .ttl,#o-name,.chlist .nmx{unicode-bidi:-webkit-plaintext;unicode-bidi:plaintext;text-align:right}
