@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.6.3';
+  var VERSION = '1.6.4';
   var CFG = window.AHMED_TV || {};
   var IS_TV = !!(window.webapis && window.webapis.avplay);
   var DB = String(CFG.db || '').replace(/\/+$/, '');
@@ -1409,7 +1409,9 @@
       uploadCatalog();
       if (cur === 'home') Home.render();
     });
-    return cached && cached.s ? Promise.resolve() : fresh;
+    // with a cached list the fresh one loads in the background: a failure there must not show as an error
+    if (cached && cached.s) { fresh.catch(function () { }); return Promise.resolve(); }
+    return fresh;
   }
   function uploadCatalog() {
     if (!Remote.ok() || !S.streams.length) return;
